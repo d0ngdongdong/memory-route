@@ -1,27 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { hasGoogleMapsKey, loadGoogleMaps } from "../utils/googleMaps.js";
 import RouteMarker from "./RouteMarker.jsx";
 import RoutePolyline from "./RoutePolyline.jsx";
-
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-
-let googleMapsPromise;
-
-function loadGoogleMaps() {
-  if (window.google?.maps) return Promise.resolve(window.google.maps);
-  if (googleMapsPromise) return googleMapsPromise;
-
-  googleMapsPromise = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${GOOGLE_MAPS_API_KEY}&v=weekly`;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve(window.google.maps);
-    script.onerror = () => reject(new Error("Google Maps script failed to load"));
-    document.head.appendChild(script);
-  });
-
-  return googleMapsPromise;
-}
 
 function getFallbackPoints(memories) {
   const lats = memories.map((memory) => memory.lat);
@@ -42,11 +22,11 @@ function getFallbackPoints(memories) {
 
 export default function TravelMap({ memories, selectedMemoryId, onSelectMemory }) {
   const mapRef = useRef(null);
-  const [useFallback, setUseFallback] = useState(!GOOGLE_MAPS_API_KEY);
+  const [useFallback, setUseFallback] = useState(!hasGoogleMapsKey());
   const fallbackPoints = useMemo(() => getFallbackPoints(memories), [memories]);
 
   useEffect(() => {
-    if (!GOOGLE_MAPS_API_KEY || memories.length === 0) return undefined;
+    if (!hasGoogleMapsKey() || memories.length === 0) return undefined;
 
     let map;
     let polyline;

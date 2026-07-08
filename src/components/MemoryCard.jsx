@@ -18,7 +18,11 @@ export default function MemoryCard({ memory, users, isSelected, onSelect, onOpen
             onOpenMedia(memory);
           }}
         >
-          <img src={media.type === "video" ? media.poster : media.src} alt={media.alt} />
+          {media.type === "video" && !media.poster ? (
+            <video src={media.src} muted playsInline preload="metadata" />
+          ) : (
+            <img src={media.type === "video" ? media.poster : media.src} alt={media.alt} />
+          )}
           {memory.media.length > 1 && (
             <span className="media-count">+{memory.media.length - 1}</span>
           )}

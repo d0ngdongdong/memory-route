@@ -13,7 +13,12 @@ export default function SelectedMemoryPanel({ memory }) {
 
   return (
     <aside className="selected-memory">
-      {media && <img src={media.type === "video" ? media.poster : media.src} alt={media.alt} />}
+      {media &&
+        (media.type === "video" && !media.poster ? (
+          <video src={media.src} muted playsInline preload="metadata" />
+        ) : (
+          <img src={media.type === "video" ? media.poster : media.src} alt={media.alt} />
+        ))}
       <div>
         <span>{formatMemoryTime(memory.capturedAt)}</span>
         <h4>{memory.place}</h4>

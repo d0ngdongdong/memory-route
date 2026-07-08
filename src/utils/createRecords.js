@@ -46,32 +46,46 @@ export function createTrip(spaceId, form) {
 
 export function createMemory(tripId, authorId, form) {
   const now = new Date().toISOString();
-  const mediaSrc = form.mediaUrl.trim() || DEFAULT_MEMORY_IMAGE;
+  const capturedAt = new Date(form.capturedAt).toISOString();
+  const alt = form.mediaAlt.trim() || form.place.trim();
+
+  const attachedMedia = (form.media ?? []).map((item) => ({
+    id: createId("media"),
+    type: item.type,
+    src: item.src,
+    poster: item.poster,
+    alt,
+    durationSec: item.durationSec,
+    takenAt: capturedAt
+  }));
+
+  const media =
+    attachedMedia.length > 0
+      ? attachedMedia
+      : [
+          {
+            id: createId("media"),
+            type: "photo",
+            src: DEFAULT_MEMORY_IMAGE,
+            alt,
+            takenAt: capturedAt
+          }
+        ];
 
   return {
     id: createId("memory"),
     tripId,
-    capturedAt: new Date(form.capturedAt).toISOString(),
+    capturedAt,
     createdAt: now,
     updatedAt: now,
     timeSource: form.timeSource,
-    locationSource: "manual",
+    locationSource: form.locationSource ?? "manual",
     authorId,
     place: form.place.trim(),
     address: form.address.trim(),
     lat: Number(form.lat),
     lng: Number(form.lng),
-    media: [
-      {
-        id: createId("media"),
-        type: form.mediaType,
-        src: form.mediaType === "photo" ? mediaSrc : "",
-        poster: form.mediaType === "video" ? mediaSrc : undefined,
-        alt: form.mediaAlt.trim() || form.place.trim(),
-        durationSec: form.mediaType === "video" ? Number(form.durationSec) || 8 : undefined,
-        takenAt: new Date(form.capturedAt).toISOString()
-      }
-    ],
+    media,
     note: form.note.trim()
   };
 }

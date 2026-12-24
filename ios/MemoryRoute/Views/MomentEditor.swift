@@ -22,6 +22,8 @@ struct MomentEditor: View {
 
     let trip: Trip
     let moment: Moment?
+    /// 장소 블록에서 시작했으면 그 블록.
+    let planBlock: PlanBlock?
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -42,8 +44,9 @@ struct MomentEditor: View {
     @State private var failure: String?
     @FocusState private var isNoteFocused: Bool
 
-    init(trip: Trip, moment: Moment?) {
+    init(trip: Trip, moment: Moment?, planBlock: PlanBlock? = nil) {
         self.trip = trip
+        self.planBlock = planBlock
         self.moment = moment
         var draft = Draft()
         if let moment {
@@ -53,6 +56,13 @@ struct MomentEditor: View {
             draft.timeZone = moment.timeZone
             draft.timeSource = moment.timeSource
             draft.location = moment.location
+        } else if let planBlock {
+            draft.placeName = planBlock.title
+            let place = planBlock.start.place
+            if let coordinate = place.coordinate {
+                draft.location = MomentLocation(coordinate: coordinate, address: place.address, source: .manual)
+                draft.isLocationManual = true
+            }
         }
         _draft = State(initialValue: draft)
         _original = State(initialValue: draft)
@@ -64,9 +74,9 @@ struct MomentEditor: View {
     private var isChanged: Bool {
         if attachments.map(\.id) != originalAttachmentIDs { return true }
         guard moment == nil else { return draft != original }
-        // 자동으로 채운 현재 위치만 있으면 버릴 내용이 없다.
-        return !draft.note.isEmpty || !draft.placeName.isEmpty
-            || draft.timeSource == .manual || draft.isLocationManual
+        // 자동으로 채운 위치만 있으면 버릴 내용이 없다.
+        return !draft.note.isEmpty || draft.placeName != original.placeName || draft.timeSource == .manual
+            || draft.isLocationManual && draft.location != original.location
     }
 
     /// 순서대로 봐서 촬영 시간이 있는 첫 사진.
@@ -315,7 +325,7 @@ struct MomentEditor: View {
             note: note, placeName: draft.placeName.trimmingCharacters(in: .whitespacesAndNewlines),
             time: isTimeSet ? (draft.capturedAt, draft.timeZone, draft.timeSource) : nil,
             location: draft.location,
-            media: attachments.compactMap(\.input))
+            media: attachments.compactMap(\.input), planBlock: planBlock)
         do {
             try context.saveMoment(moment, in: trip, input)
             dismiss()

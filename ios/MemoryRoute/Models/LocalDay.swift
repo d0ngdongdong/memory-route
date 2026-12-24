@@ -32,6 +32,10 @@ struct LocalDay: Hashable, Comparable, Sendable {
             .dateComponents([.day], from: other.noon(in: .gmt), to: noon(in: .gmt)).day!
     }
 
+    func adding(days: Int) -> LocalDay {
+        LocalDay(Self.calendar(.gmt).date(byAdding: .day, value: days, to: noon(in: .gmt))!, in: .gmt)
+    }
+
     static func < (lhs: LocalDay, rhs: LocalDay) -> Bool { lhs.rawValue < rhs.rawValue }
 
     static func calendar(_ timeZone: TimeZone) -> Calendar {

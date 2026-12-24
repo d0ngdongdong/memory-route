@@ -4,12 +4,13 @@ import SwiftData
 typealias Trip = SchemaV1.Trip
 typealias Moment = SchemaV1.Moment
 typealias Media = SchemaV1.Media
+typealias PlanBlock = SchemaV1.PlanBlock
 
 /// 휴대폰에 저장되는 형식. 실제 기록이 들어간 뒤 필드를 바꿀 때는
 /// 이 버전을 고치지 말고 새 버전을 만들어 `MigrationPlan`에 추가한다.
 enum SchemaV1: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
-    static var models: [any PersistentModel.Type] { [Trip.self, Moment.self, Media.self] }
+    static var models: [any PersistentModel.Type] { [Trip.self, Moment.self, Media.self, PlanBlock.self] }
 
     @Model
     final class Trip {
@@ -21,6 +22,9 @@ enum SchemaV1: VersionedSchema {
         private(set) var createdAt: Date
         var updatedAt: Date
         @Relationship(deleteRule: .cascade, inverse: \Moment.trip) var moments: [Moment] = []
+        @Relationship(deleteRule: .cascade, inverse: \PlanBlock.trip) var blocks: [PlanBlock] = []
+        /// 직접 추가한 날짜 구분선.
+        private(set) var extraDayValues: [String] = []
 
         init(title: String, subtitle: String = "", period: TripPeriod? = nil, now: Date = .now) {
             id = UUID()
@@ -30,6 +34,11 @@ enum SchemaV1: VersionedSchema {
             endDayValue = period?.end.rawValue
             createdAt = now
             updatedAt = now
+        }
+
+        var extraDays: [LocalDay] {
+            get { extraDayValues.compactMap(LocalDay.init(rawValue:)) }
+            set { extraDayValues = Set(newValue).sorted().map(\.rawValue) }
         }
 
         /// 시작일과 종료일은 항상 함께 있거나 함께 없다.
@@ -50,6 +59,8 @@ enum SchemaV1: VersionedSchema {
     final class Moment {
         @Attribute(.unique) private(set) var id: UUID
         var trip: Trip?
+        /// 이 순간을 남긴 장소 블록. 블록을 지우면 비워진다.
+        var planBlock: PlanBlock?
         /// 실제로 일어난 때. 정렬 기준이다.
         var capturedAt: Date
         /// 화면에 보일 날짜와 시각을 정하는 현지 시간대.
@@ -142,6 +153,113 @@ enum SchemaV1: VersionedSchema {
             self.previewFileName = previewFileName
         }
     }
+
+    /// 계획의 장소, 숙소, 교통, 메모. 종류에 필요 없는 값은 비워 둔다.
+    @Model
+    final class PlanBlock {
+        @Attribute(.unique) private(set) var id: UUID
+        var trip: Trip?
+        @Relationship(deleteRule: .nullify, inverse: \Moment.planBlock) var moments: [Moment] = []
+        private(set) var kindValue: String
+        private(set) var roleValue: String
+        private(set) var title: String = ""
+        private(set) var note: String = ""
+        private(set) var transportModeValue: String?
+        private(set) var confirmationCode: String = ""
+        private(set) var link: String = ""
+
+        private(set) var startDayValue: String?
+        private(set) var startTimeValue: String?
+        private(set) var startTimeZoneID: String = "GMT"
+        private(set) var startPlaceName: String = ""
+        private(set) var startAddress: String = ""
+        private(set) var startLatitude: Double?
+        private(set) var startLongitude: Double?
+
+        private(set) var endDayValue: String?
+        private(set) var endTimeValue: String?
+        private(set) var endTimeZoneID: String = "GMT"
+        private(set) var endPlaceName: String = ""
+        private(set) var endAddress: String = ""
+        private(set) var endLatitude: Double?
+        private(set) var endLongitude: Double?
+
+        /// 날짜 안에서 보이는 순서. endOrder는 체크아웃 줄에만 쓴다.
+        var startOrder: Int = 0
+        var endOrder: Int = 0
+        private(set) var createdAt: Date
+        var updatedAt: Date
+
+        init(role: BlockRole, kind: BlockKind, now: Date = .now) {
+            id = UUID()
+            kindValue = kind.rawValue
+            roleValue = role.rawValue
+            createdAt = now
+            updatedAt = now
+        }
+
+        var kind: BlockKind { BlockKind(rawValue: kindValue) ?? .note }
+        var role: BlockRole { BlockRole(rawValue: roleValue) ?? .normal }
+        var mode: TransportMode? { transportModeValue.flatMap(TransportMode.init(rawValue:)) }
+
+        private(set) var start: PlanStop {
+            get {
+                PlanStop(
+                    day: startDayValue.flatMap(LocalDay.init(rawValue:)), time: startTimeValue.flatMap(LocalTime.init(rawValue:)),
+                    timeZone: TimeZone(identifier: startTimeZoneID) ?? .gmt,
+                    place: PlanPlace(name: startPlaceName, address: startAddress, coordinate: coordinate(startLatitude, startLongitude)))
+            }
+            set {
+                startDayValue = newValue.day?.rawValue
+                startTimeValue = newValue.time?.rawValue
+                startTimeZoneID = newValue.timeZone.identifier
+                startPlaceName = newValue.place.name
+                startAddress = newValue.place.address
+                startLatitude = newValue.place.coordinate?.latitude
+                startLongitude = newValue.place.coordinate?.longitude
+            }
+        }
+
+        private(set) var end: PlanStop {
+            get {
+                PlanStop(
+                    day: endDayValue.flatMap(LocalDay.init(rawValue:)), time: endTimeValue.flatMap(LocalTime.init(rawValue:)),
+                    timeZone: TimeZone(identifier: endTimeZoneID) ?? .gmt,
+                    place: PlanPlace(name: endPlaceName, address: endAddress, coordinate: coordinate(endLatitude, endLongitude)))
+            }
+            set {
+                endDayValue = newValue.day?.rawValue
+                endTimeValue = newValue.time?.rawValue
+                endTimeZoneID = newValue.timeZone.identifier
+                endPlaceName = newValue.place.name
+                endAddress = newValue.place.address
+                endLatitude = newValue.place.coordinate?.latitude
+                endLongitude = newValue.place.coordinate?.longitude
+            }
+        }
+
+        private func coordinate(_ latitude: Double?, _ longitude: Double?) -> Coordinate? {
+            guard let latitude, let longitude else { return nil }
+            return Coordinate(latitude: latitude, longitude: longitude)
+        }
+
+        var draft: BlockDraft {
+            BlockDraft(
+                kind: kind, role: role, title: title, note: note, start: start, end: end,
+                mode: mode, confirmationCode: confirmationCode, link: link)
+        }
+
+        /// 종류와 역할은 만든 뒤 바꾸지 않는다.
+        func apply(_ draft: BlockDraft) {
+            title = draft.title
+            note = draft.note
+            start = draft.start
+            end = draft.end
+            transportModeValue = draft.mode?.rawValue
+            confirmationCode = draft.confirmationCode
+            link = draft.link
+        }
+    }
 }
 
 struct TripPeriod: Hashable, Sendable {
@@ -152,6 +270,8 @@ struct TripPeriod: Hashable, Sendable {
         self.start = start
         self.end = max(start, end)
     }
+
+    var days: [LocalDay] { (0...nights).map(start.adding(days:)) }
 
     var nights: Int { end.days(since: start) }
 }

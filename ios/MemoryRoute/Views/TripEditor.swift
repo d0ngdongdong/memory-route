@@ -22,7 +22,8 @@ struct TripEditor: View {
     @State private var failure: String?
     @FocusState private var isTitleFocused: Bool
 
-    init(trip: Trip?, onSave: @escaping (Trip) -> Void = { _ in }) {
+    /// `startsWithPeriod`는 기간을 바로 정하려고 열었을 때 켠다.
+    init(trip: Trip?, startsWithPeriod: Bool = false, onSave: @escaping (Trip) -> Void = { _ in }) {
         self.trip = trip
         self.onSave = onSave
         var draft = Draft()
@@ -35,8 +36,9 @@ struct TripEditor: View {
                 draft.end = period.end.noon(in: .current)
             }
         }
-        _draft = State(initialValue: draft)
         _original = State(initialValue: draft)
+        if startsWithPeriod { draft.hasPeriod = true }
+        _draft = State(initialValue: draft)
     }
 
     private var title: String { draft.title.trimmingCharacters(in: .whitespacesAndNewlines) }

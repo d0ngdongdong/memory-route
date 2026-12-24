@@ -5,6 +5,9 @@ extension Color {
     static let paper = Color(red: 0xFF / 255, green: 0xFA / 255, blue: 0xF1 / 255)
     static let ink = Color(red: 0x3E / 255, green: 0x31 / 255, blue: 0x29 / 255)
     static let mutedInk = Color(red: 0x76 / 255, green: 0x5F / 255, blue: 0x50 / 255)
+    static let dash = Color(red: 0xB3 / 255, green: 0x95 / 255, blue: 0x7A / 255)
+    static let divider = Color(red: 0xCD / 255, green: 0xB3 / 255, blue: 0x94 / 255)
+    static let blush = Color(red: 0xF6 / 255, green: 0xE6 / 255, blue: 0xD8 / 255)
     static let brown80 = Color(red: 0x80 / 255, green: 0x54 / 255, blue: 0x3D / 255)
 }
 
@@ -62,6 +65,11 @@ enum Format {
     static func time(_ date: Date, in timeZone: TimeZone) -> String {
         let parts = LocalDay.calendar(timeZone).dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour!, parts.minute!)
+    }
+
+    static func shortDay(_ day: LocalDay) -> String {
+        day.noon(in: .gmt).formatted(
+            Date.FormatStyle(locale: locale, calendar: LocalDay.calendar(.gmt), timeZone: .gmt).month(.wide).day())
     }
 
     static func period(_ period: TripPeriod?) -> String {

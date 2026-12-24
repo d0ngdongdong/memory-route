@@ -13,6 +13,8 @@ struct MomentInput {
     var time: (capturedAt: Date, timeZone: TimeZone, source: TimeSource)?
     var location: MomentLocation?
     var media: [MediaItem] = []
+    /// 새 순간에만 쓴다.
+    var planBlock: PlanBlock?
 }
 
 /// 파일과 DB를 함께 바꾸는 작업. 새 파일은 DB보다 먼저 쓰고, 지울 파일은 DB를 저장한 뒤 지운다.
@@ -40,6 +42,7 @@ extension ModelContext {
                 placeName: input.placeName, note: input.note, now: now)
             insert(moment)
             moment.trip = trip
+            moment.planBlock = input.planBlock
         }
         moment.location = input.location
         if let time = input.time {

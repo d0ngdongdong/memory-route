@@ -93,6 +93,11 @@ enum PhotoLibrary {
         return PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
     }
 
+    /// 사진 앱에서 원본을 찾지 못한 수.
+    nonisolated static func missingCount(_ media: [BackupData.MediaRecord]) -> Int {
+        media.count { asset(localID: $0.localAssetID, cloudID: $0.cloudAssetID) == nil }
+    }
+
     /// 사진이나 영상의 대표 이미지.
     nonisolated static func image(_ asset: PHAsset, maxPixel: Int) async throws -> UIImage {
         let options = PHImageRequestOptions()

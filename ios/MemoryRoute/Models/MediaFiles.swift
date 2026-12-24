@@ -11,7 +11,7 @@ struct MediaFiles: Sendable {
 
     /// 모두 저장하거나 하나도 남기지 않는다.
     func write(_ previews: [Data]) throws -> [String] {
-        try checkSpace(for: previews.reduce(0) { $0 + $1.count })
+        try Self.checkSpace(for: previews.reduce(0) { $0 + $1.count })
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var names: [String] = []
         do {
@@ -27,6 +27,22 @@ struct MediaFiles: Sendable {
         return names
     }
 
+    /// 백업에서 꺼낸 미리보기를 이름 그대로 넣는다. 모두 넣거나 하나도 남기지 않는다.
+    func copy(_ names: Set<String>, from source: URL) throws -> [String] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var copied: [String] = []
+        do {
+            for name in names {
+                try FileManager.default.copyItem(at: source.appending(path: name), to: url(name))
+                copied.append(name)
+            }
+        } catch {
+            remove(copied)
+            throw error
+        }
+        return copied
+    }
+
     /// 지우지 못한 파일은 다음 실행 때 정리한다.
     func remove(_ fileNames: [String]) {
         for name in fileNames { try? FileManager.default.removeItem(at: url(name)) }
@@ -37,7 +53,7 @@ struct MediaFiles: Sendable {
         remove(names.filter { !used.contains($0) })
     }
 
-    private func checkSpace(for bytes: Int) throws {
+    static func checkSpace(for bytes: Int) throws {
         let values = try? URL.applicationSupportDirectory.resourceValues(
             forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
         guard let values else { return }
@@ -51,7 +67,7 @@ struct MediaFiles: Sendable {
     struct NotEnoughSpace: LocalizedError {
         let needed: Int64
         var errorDescription: String? {
-            "저장 공간이 부족해요. \(needed.formatted(.byteCount(style: .file))) 이상 비운 뒤 다시 저장해 주세요."
+            "저장 공간이 부족해요. \(needed.formatted(.byteCount(style: .file))) 이상 비운 뒤 다시 시도해 주세요."
         }
     }
 }

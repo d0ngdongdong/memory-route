@@ -273,11 +273,11 @@ extension ModelContext {
         if draft.role == .normal {
             let layout = PlanLayout(blocks: trip.blocks, period: nil, extraDays: [])
             if old == nil || old?.start.day != draft.start.day || old?.start.time != draft.start.time {
-                place(PlanRow(block: block, part: .start), in: layout)
+                place(PlanRow(block: block, part: .start), in: layout, now: now)
             }
             if draft.kind == .lodging, draft.end.day != nil,
                old == nil || old?.end.day != draft.end.day || old?.end.time != draft.end.time {
-                place(PlanRow(block: block, part: .end), in: layout)
+                place(PlanRow(block: block, part: .end), in: layout, now: now)
             }
         }
         try saveOrRollback()
@@ -304,7 +304,7 @@ extension ModelContext {
         block.updatedAt = now
         var siblings = (layout.rows[slot] ?? []).filter { $0.id != row.id }
         siblings.insert(row, at: min(index, siblings.count))
-        renumber(siblings)
+        renumber(siblings, now: now)
         try saveOrRollback()
     }
 
@@ -314,7 +314,7 @@ extension ModelContext {
         try saveOrRollback()
     }
 
-    private func place(_ row: PlanRow, in layout: PlanLayout) {
+    private func place(_ row: PlanRow, in layout: PlanLayout, now: Date) {
         let slot = row.day.map(PlanSlot.day) ?? .undated
         var siblings = (layout.rows[slot] ?? []).filter { $0.id != row.id }
         // 시각이 없으면 체크아웃은 그날의 처음, 나머지는 끝에 둔다.
@@ -327,10 +327,14 @@ extension ModelContext {
             }
         }
         siblings.insert(row, at: index)
-        renumber(siblings)
+        renumber(siblings, now: now)
     }
 
-    private func renumber(_ rows: [PlanRow]) {
-        for (order, row) in rows.enumerated() where row.order != order { row.order = order }
+    private func renumber(_ rows: [PlanRow], now: Date) {
+        for (order, row) in rows.enumerated() where row.order != order {
+            row.order = order
+            // 복원할 때 밀려난 블록의 순서도 최근 것을 따르게 한다.
+            row.block.updatedAt = now
+        }
     }
 }

@@ -5,6 +5,8 @@ struct HomeView: View {
     @Query(sort: \Trip.createdAt, order: .reverse) private var trips: [Trip]
     @State private var path = NavigationPath()
     @State private var isCreating = false
+    @State private var isShowingBackup = false
+    @AppStorage(BackupReminder.key) private var lastBackup: Double?
 
     /// 날짜를 정하지 않은 여행을 먼저, 나머지는 시작일이 늦은 순서로 놓는다.
     private var sortedTrips: [Trip] {
@@ -12,10 +14,18 @@ struct HomeView: View {
             + trips.filter { $0.period != nil }.sorted { $0.period!.start > $1.period!.start }
     }
 
+    private var needsBackup: Bool {
+        let changes = trips.flatMap { [$0.updatedAt] + $0.blocks.map(\.updatedAt) + $0.moments.map(\.updatedAt) }
+        return BackupReminder.isDue(
+            last: lastBackup.map(Date.init(timeIntervalSinceReferenceDate:)),
+            firstRecord: trips.map(\.createdAt).min(), lastChange: changes.max())
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(spacing: 14) {
+                    if needsBackup { backupReminder }
                     ForEach(sortedTrips) { trip in
                         NavigationLink(value: trip) { TripCard(trip: trip) }
                             .buttonStyle(.plain)
@@ -28,9 +38,13 @@ struct HomeView: View {
             .foregroundStyle(Color.ink)
             .overlay {
                 if trips.isEmpty {
-                    ContentUnavailableView(
-                        "아직 만든 여행이 없어요", systemImage: "map",
-                        description: Text("제목만 적으면 시작할 수 있어요."))
+                    ContentUnavailableView {
+                        Label("아직 만든 여행이 없어요", systemImage: "map")
+                    } description: {
+                        Text("제목만 적으면 시작할 수 있어요.")
+                    } actions: {
+                        Button("백업에서 복원") { isShowingBackup = true }
+                    }
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -38,12 +52,35 @@ struct HomeView: View {
             }
             .background(Color.ivory)
             .navigationTitle("내 여행")
+            .toolbar {
+                Button("백업", systemImage: "externaldrive") { isShowingBackup = true }
+            }
+            .sheet(isPresented: $isShowingBackup) { BackupView() }
             .navigationDestination(for: Trip.self) { TripView(trip: $0) }
             .navigationDestination(for: Moment.self) { MomentView(moment: $0) }
             .sheet(isPresented: $isCreating) {
                 TripEditor(trip: nil) { path = NavigationPath([$0]) }
             }
         }
+    }
+
+    private var backupReminder: some View {
+        Button { isShowingBackup = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "externaldrive.badge.exclamationmark").font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("백업할 때가 됐어요").font(.headline)
+                    Text(lastBackup == nil ? "아직 백업한 적이 없어요." : "마지막 백업 뒤에 바뀐 기록이 있어요.")
+                        .font(.footnote)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote)
+            }
+            .padding(16)
+            .background(Color.blush, in: .rect(cornerRadius: 18))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 

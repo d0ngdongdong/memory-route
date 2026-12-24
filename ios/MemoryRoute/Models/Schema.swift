@@ -262,6 +262,136 @@ enum SchemaV1: VersionedSchema {
     }
 }
 
+// MARK: 백업에 넣고 꺼내는 값
+
+extension SchemaV1.Trip {
+    convenience init(_ record: BackupData.TripRecord) {
+        self.init(title: record.title, now: record.createdAt)
+        id = record.id
+        apply(record)
+    }
+
+    func apply(_ record: BackupData.TripRecord) {
+        title = record.title
+        subtitle = record.subtitle
+        startDayValue = record.startDay
+        endDayValue = record.endDay
+        extraDayValues = record.extraDays
+        updatedAt = record.updatedAt
+    }
+
+    var record: BackupData.TripRecord {
+        .init(
+            id: id, title: title, subtitle: subtitle, startDay: startDayValue, endDay: endDayValue,
+            extraDays: extraDayValues, createdAt: createdAt, updatedAt: updatedAt,
+            blocks: blocks.sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }.map(\.record),
+            moments: moments.sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }.map(\.record))
+    }
+}
+
+extension SchemaV1.PlanBlock {
+    convenience init(_ record: BackupData.BlockRecord) {
+        self.init(role: .normal, kind: .note, now: record.createdAt)
+        id = record.id
+        kindValue = record.kind
+        roleValue = record.role
+        apply(record)
+    }
+
+    func apply(_ record: BackupData.BlockRecord) {
+        title = record.title
+        note = record.note
+        transportModeValue = record.transportMode
+        confirmationCode = record.confirmationCode
+        link = record.link
+        startDayValue = record.start.day
+        startTimeValue = record.start.time
+        startTimeZoneID = record.start.timeZoneID
+        startPlaceName = record.start.placeName
+        startAddress = record.start.address
+        startLatitude = record.start.latitude
+        startLongitude = record.start.longitude
+        endDayValue = record.end.day
+        endTimeValue = record.end.time
+        endTimeZoneID = record.end.timeZoneID
+        endPlaceName = record.end.placeName
+        endAddress = record.end.address
+        endLatitude = record.end.latitude
+        endLongitude = record.end.longitude
+        startOrder = record.startOrder
+        endOrder = record.endOrder
+        updatedAt = record.updatedAt
+    }
+
+    var record: BackupData.BlockRecord {
+        .init(
+            id: id, kind: kindValue, role: roleValue, title: title, note: note, transportMode: transportModeValue,
+            confirmationCode: confirmationCode, link: link,
+            start: .init(
+                day: startDayValue, time: startTimeValue, timeZoneID: startTimeZoneID, placeName: startPlaceName,
+                address: startAddress, latitude: startLatitude, longitude: startLongitude),
+            end: .init(
+                day: endDayValue, time: endTimeValue, timeZoneID: endTimeZoneID, placeName: endPlaceName,
+                address: endAddress, latitude: endLatitude, longitude: endLongitude),
+            startOrder: startOrder, endOrder: endOrder, createdAt: createdAt, updatedAt: updatedAt)
+    }
+}
+
+extension SchemaV1.Moment {
+    convenience init(_ record: BackupData.MomentRecord) {
+        self.init(capturedAt: record.capturedAt, timeZone: .gmt, timeSource: .manual, note: record.note, now: record.createdAt)
+        id = record.id
+        apply(record)
+    }
+
+    func apply(_ record: BackupData.MomentRecord) {
+        capturedAt = record.capturedAt
+        timeZoneID = record.timeZoneID
+        timeSourceValue = record.timeSource
+        latitude = record.latitude
+        longitude = record.longitude
+        locationSourceValue = record.locationSource
+        address = record.address
+        placeName = record.placeName
+        note = record.note
+        updatedAt = record.updatedAt
+    }
+
+    var record: BackupData.MomentRecord {
+        .init(
+            id: id, planBlockID: planBlock?.id, capturedAt: capturedAt, timeZoneID: timeZoneID,
+            timeSource: timeSourceValue, latitude: latitude, longitude: longitude,
+            locationSource: locationSourceValue, address: address, placeName: placeName, note: note,
+            createdAt: createdAt, updatedAt: updatedAt, media: sortedMedia.map(\.record))
+    }
+}
+
+extension SchemaV1.Media {
+    convenience init(_ record: BackupData.MediaRecord) {
+        self.init(
+            ImportedMedia(kind: .photo, preview: Data()),
+            previewFileName: record.previewFileName, sortOrder: record.sortOrder)
+        id = record.id
+        apply(record)
+    }
+
+    func apply(_ record: BackupData.MediaRecord) {
+        kindValue = record.kind
+        localAssetID = record.localAssetID
+        cloudAssetID = record.cloudAssetID
+        previewFileName = record.previewFileName
+        takenAt = record.takenAt
+        durationSeconds = record.durationSeconds
+        sortOrder = record.sortOrder
+    }
+
+    var record: BackupData.MediaRecord {
+        .init(
+            id: id, kind: kindValue, localAssetID: localAssetID, cloudAssetID: cloudAssetID,
+            previewFileName: previewFileName, takenAt: takenAt, durationSeconds: durationSeconds, sortOrder: sortOrder)
+    }
+}
+
 struct TripPeriod: Hashable, Sendable {
     let start: LocalDay
     let end: LocalDay

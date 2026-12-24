@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftData
 import Testing
 import UIKit
@@ -33,6 +34,83 @@ struct LocalDayTests {
         let changed = date("2026-04-12T09:00:00Z").keepingWallClock(from: seoul, to: paris)
         #expect(changed == date("2026-04-12T16:00:00Z"))
         #expect(Format.time(changed, in: paris) == "18:00")
+    }
+}
+
+struct PhotoInfoTests {
+    private let tower = Coordinate(latitude: 48.8584, longitude: 2.2945)
+    private let evening = date("2026-04-12T16:00:00Z")
+    /// 카메라 시계의 18:00.
+    private let clock = date("2026-04-12T18:00:00Z")
+
+    private func localTime(_ stamp: PhotoInfo.Stamp?) -> String? {
+        stamp.map { "\(LocalDay($0.date, in: $0.timeZone).rawValue) \(Format.time($0.date, in: $0.timeZone))" }
+    }
+
+    @Test func showsParisTimeOnAKoreanPhone() {
+        let info = PhotoInfo(instant: evening, wallClock: clock, offset: 7200, coordinate: tower)
+        let online = info.stamp(placeZone: paris, phoneZone: seoul)
+        #expect(online == .init(date: evening, timeZone: paris, isCertain: true))
+        #expect(localTime(online) == "2026-04-12 18:00")
+
+        let offline = info.stamp(placeZone: nil, phoneZone: seoul)
+        #expect(offline?.date == evening)
+        #expect(offline?.isCertain == true)
+        #expect(localTime(offline) == "2026-04-12 18:00")
+        // 저장했다 다시 읽어도 같은 시간대다.
+        #expect(TimeZone(identifier: offline!.timeZone.identifier)?.secondsFromGMT() == 7200)
+        #expect(Format.city(offline!.timeZone) == "GMT+2")
+    }
+
+    @Test func keepsTheCameraClockWithoutOffset() {
+        // 사진 앱은 시차를 모르면 서울 18:00으로 짐작한다.
+        let guessed = PhotoInfo(instant: date("2026-04-12T09:00:00Z"), wallClock: clock, coordinate: tower)
+        #expect(guessed.stamp(placeZone: paris, phoneZone: seoul) == .init(date: evening, timeZone: paris, isCertain: true))
+        let unknown = guessed.stamp(placeZone: nil, phoneZone: seoul)
+        #expect(unknown?.isCertain == false)
+        #expect(localTime(unknown) == "2026-04-12 18:00")
+    }
+
+    @Test func followsDatesEditedInPhotos() {
+        let edited = date("2026-04-20T01:23:45Z")
+        let info = PhotoInfo(instant: edited, wallClock: clock)
+        #expect(info.stamp(placeZone: paris, phoneZone: seoul)?.date == edited)
+    }
+
+    @Test func usesThePhoneZoneWhenTheOffsetMatches() {
+        let info = PhotoInfo(instant: evening, wallClock: date("2026-04-13T01:00:00Z"), offset: 32400)
+        #expect(info.stamp(placeZone: nil, phoneZone: seoul) == .init(date: evening, timeZone: seoul, isCertain: true))
+        #expect(PhotoInfo().stamp(placeZone: paris, phoneZone: seoul) == nil)
+    }
+
+    @Test func readsImageMetadata() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
+        let data = NSMutableData()
+        let output = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, try #require(image.cgImage), [
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: "2026:01:05 23:30:10", kCGImagePropertyExifOffsetTimeOriginal: "-03:30"],
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSLatitude: 33.5, kCGImagePropertyGPSLatitudeRef: "S",
+                kCGImagePropertyGPSLongitude: 70.25, kCGImagePropertyGPSLongitudeRef: "W"],
+        ] as CFDictionary)
+        #expect(CGImageDestinationFinalize(output))
+        let info = PhotoInfo(imageSource: try #require(CGImageSourceCreateWithData(data, nil)))
+        #expect(info.wallClock == date("2026-01-05T23:30:10Z"))
+        #expect(info.offset == -12600)
+        #expect(info.takenAt == date("2026-01-06T03:00:10Z"))
+        let place = try #require(info.coordinate)
+        #expect(abs(place.latitude + 33.5) < 0.0001 && abs(place.longitude + 70.25) < 0.0001)
+    }
+
+    @Test func readsVideoMetadataText() {
+        var info = PhotoInfo()
+        info.read(videoDate: "2026-04-12T18:00:00+0200")
+        #expect(info.takenAt == evening)
+        #expect(Coordinate(iso6709: "+48.8584+002.2945+035.000/") == tower)
+        #expect(Coordinate(iso6709: "-33.5-070.25/") == Coordinate(latitude: -33.5, longitude: -70.25))
+        #expect(Coordinate(latitude: 0, longitude: 0) == nil)
+        #expect(Coordinate(latitude: 91, longitude: 0) == nil)
     }
 }
 
@@ -163,6 +241,34 @@ struct MediaTests {
         try context.deleteTrip(trip, files: files)
         #expect(try context.fetch(FetchDescriptor<Media>()).isEmpty)
         #expect(fileCount == 0)
+    }
+
+    @Test func savesAndClearsPhotoTimeAndLocation() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let place = MomentLocation(
+            coordinate: try #require(Coordinate(latitude: 48.8584, longitude: 2.2945)), address: "파리", source: .photo)
+        let taken = date("2026-04-12T18:30:00Z")
+        do {
+            let container = try open()
+            let trip = Trip(title: "파리")
+            container.mainContext.insert(trip)
+            var item = photo("a")
+            item.info.instant = taken
+            try container.mainContext.saveMoment(nil, in: trip, MomentInput(
+                note: "", placeName: "", time: (taken, paris, .photo), location: place, media: [.new(item)]), files: files)
+        }
+        let container = try open()
+        let moment = try #require(try container.mainContext.fetch(FetchDescriptor<Moment>()).first)
+        #expect(moment.location == place)
+        #expect(moment.timeSource == .photo)
+        #expect(moment.media.first?.takenAt == taken)
+        #expect(moment.localDay.rawValue == "2026-04-12")
+
+        try container.mainContext.saveMoment(moment, in: try #require(moment.trip), MomentInput(
+            note: "메모", placeName: ""), files: files)
+        #expect(moment.location == nil)
+        #expect(moment.latitude == nil && moment.longitude == nil)
+        #expect(moment.capturedAt == taken)
     }
 
     @Test func failedSaveKeepsOldRecordAndCleansNewFiles() throws {

@@ -55,6 +55,10 @@ enum SchemaV1: VersionedSchema {
         /// 화면에 보일 날짜와 시각을 정하는 현지 시간대.
         var timeZoneID: String
         private(set) var timeSourceValue: String
+        private(set) var latitude: Double?
+        private(set) var longitude: Double?
+        private(set) var locationSourceValue: String = LocationSource.none.rawValue
+        private(set) var address: String = ""
         var placeName: String
         var note: String
         private(set) var createdAt: Date
@@ -78,6 +82,23 @@ enum SchemaV1: VersionedSchema {
         var timeSource: TimeSource {
             get { TimeSource(rawValue: timeSourceValue) ?? .manual }
             set { timeSourceValue = newValue.rawValue }
+        }
+
+        /// 위도와 경도는 항상 함께 있거나 함께 없다.
+        var location: MomentLocation? {
+            get {
+                guard let latitude, let longitude,
+                      let coordinate = Coordinate(latitude: latitude, longitude: longitude) else { return nil }
+                return MomentLocation(
+                    coordinate: coordinate, address: address,
+                    source: LocationSource(rawValue: locationSourceValue) ?? .manual)
+            }
+            set {
+                latitude = newValue?.coordinate.latitude
+                longitude = newValue?.coordinate.longitude
+                address = newValue?.address ?? ""
+                locationSourceValue = (newValue?.source ?? LocationSource.none).rawValue
+            }
         }
 
         var localDay: LocalDay { LocalDay(capturedAt, in: timeZone) }
@@ -105,7 +126,7 @@ enum SchemaV1: VersionedSchema {
             kindValue = imported.kind.rawValue
             localAssetID = imported.localAssetID
             cloudAssetID = imported.cloudAssetID
-            takenAt = imported.takenAt
+            takenAt = imported.info.takenAt
             durationSeconds = imported.durationSeconds
             self.previewFileName = previewFileName
             self.sortOrder = sortOrder
@@ -116,7 +137,7 @@ enum SchemaV1: VersionedSchema {
         func relink(to imported: ImportedMedia, previewFileName: String) {
             localAssetID = imported.localAssetID
             cloudAssetID = imported.cloudAssetID
-            takenAt = imported.takenAt
+            takenAt = imported.info.takenAt
             durationSeconds = imported.durationSeconds
             self.previewFileName = previewFileName
         }
@@ -145,12 +166,22 @@ struct ImportedMedia: Sendable {
     var preview: Data
     var localAssetID: String?
     var cloudAssetID: String?
-    var takenAt: Date?
+    var info = PhotoInfo()
     var durationSeconds: Double?
 }
 
 enum TimeSource: String, Sendable {
     case current, photo, manual
+}
+
+enum LocationSource: String, Sendable {
+    case current, photo, manual, none
+}
+
+struct MomentLocation: Equatable, Sendable {
+    var coordinate: Coordinate
+    var address = ""
+    var source: LocationSource
 }
 
 enum MigrationPlan: SchemaMigrationPlan {

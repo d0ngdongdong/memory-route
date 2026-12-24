@@ -79,7 +79,11 @@ enum Format {
     }
 
     /// 시간대를 대표 도시 이름으로 보여준다. 예: 파리
+    /// 도시를 모르고 시차만 알면 GMT+2처럼 보여준다.
     static func city(_ timeZone: TimeZone) -> String {
-        Date.now.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).timeZone(.exemplarLocation))
+        if timeZone.identifier.hasPrefix("GMT") {
+            return timeZone.localizedName(for: .shortStandard, locale: locale) ?? timeZone.identifier
+        }
+        return Date.now.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).timeZone(.exemplarLocation))
     }
 }

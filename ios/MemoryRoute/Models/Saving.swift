@@ -11,6 +11,7 @@ struct MomentInput {
     var placeName: String
     /// nil이면 시간을 바꾸지 않는다.
     var time: (capturedAt: Date, timeZone: TimeZone, source: TimeSource)?
+    var location: MomentLocation?
     var media: [MediaItem] = []
 }
 
@@ -40,6 +41,7 @@ extension ModelContext {
             insert(moment)
             moment.trip = trip
         }
+        moment.location = input.location
         if let time = input.time {
             moment.capturedAt = time.capturedAt
             moment.timeZoneID = time.timeZone.identifier

@@ -34,6 +34,11 @@ struct MomentView: View {
                     Text("\(Format.day(moment.localDay, year: true)) \(Format.time(moment.capturedAt, in: moment.timeZone)) · \(Format.city(moment.timeZone))")
                         .font(.subheadline)
                         .foregroundStyle(Color.mutedInk)
+                    if let location = moment.location {
+                        Label(location.address.isEmpty ? "위치 저장됨" : location.address, systemImage: "mappin")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.mutedInk)
+                    }
                 }
                 if !moment.note.isEmpty {
                     Text(moment.note)

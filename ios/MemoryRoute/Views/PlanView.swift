@@ -55,6 +55,8 @@ extension TransportMode {
 }
 
 extension PlanBlock {
+    var symbol: String { kind == .transport ? mode?.symbol ?? kind.symbol : kind.symbol }
+
     /// 목록과 알림에 쓰는 이름.
     var displayTitle: String {
         if !title.isEmpty { return title }
@@ -314,7 +316,7 @@ private struct BlockRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: block.kind == .transport ? block.mode?.symbol ?? block.kind.symbol : block.kind.symbol)
+            Image(systemName: block.symbol)
                 .foregroundStyle(Color.brown80)
                 .frame(width: 26)
                 .accessibilityLabel(block.kind.title)

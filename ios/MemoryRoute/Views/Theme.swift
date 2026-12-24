@@ -52,6 +52,15 @@ struct FloatingButton: View {
     }
 }
 
+extension Moment {
+    /// 장소 이름이 없으면 주소를 쓴다.
+    var displayPlace: String {
+        if !placeName.isEmpty { return placeName }
+        guard let location else { return "" }
+        return location.address.isEmpty ? "이름 없는 장소" : location.address
+    }
+}
+
 enum Format {
     static let locale = Locale(identifier: "ko_KR")
 
@@ -65,6 +74,13 @@ enum Format {
     static func time(_ date: Date, in timeZone: TimeZone) -> String {
         let parts = LocalDay.calendar(timeZone).dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour!, parts.minute!)
+    }
+
+    /// 예: Day 2 09:42, 기간이 없으면 4월 13일 09:42
+    static func moment(_ moment: Moment, period: TripPeriod?) -> String {
+        let time = time(moment.capturedAt, in: moment.timeZone)
+        if case .day(let number, _) = Timeline.heading(for: moment.localDay, period: period) { return "Day \(number) \(time)" }
+        return "\(shortDay(moment.localDay)) \(time)"
     }
 
     static func shortDay(_ day: LocalDay) -> String {

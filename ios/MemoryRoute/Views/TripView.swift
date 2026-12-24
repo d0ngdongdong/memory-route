@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// 여행 하나의 계획과 기록. 지도 탭은 이후 단계에서 추가한다.
+/// 여행 하나의 계획, 기록, 지도.
 struct TripView: View {
     private enum Sheet: Identifiable {
         case editTrip, newMoment
@@ -9,7 +9,7 @@ struct TripView: View {
     }
 
     private enum Tab: String, CaseIterable {
-        case plan = "계획", log = "기록"
+        case plan = "계획", log = "기록", map = "지도"
     }
 
     let trip: Trip
@@ -18,6 +18,7 @@ struct TripView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var tab: Tab?
+    @State private var mapSelection: MapSelection?
     @State private var sheet: Sheet?
     @State private var isConfirmingDelete = false
     @State private var failure: String?
@@ -44,13 +45,20 @@ struct TripView: View {
         return LocalDay(.now, in: .current) < period.start ? .plan : .log
     }
 
+    /// 여행 중에는 기간 대신 오늘이 며칠째인지 보여준다.
+    private var status: String {
+        let today = LocalDay(.now, in: .current)
+        guard let period = trip.period, (period.start...period.end).contains(today) else { return Format.period(trip.period) }
+        return "여행 중 · Day \(today.days(since: period.start) + 1)"
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(trip.title)
                 .font(.system(.title, design: .serif, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             if !trip.subtitle.isEmpty { Text(trip.subtitle).font(.subheadline) }
-            Text(Format.period(trip.period))
+            Text(status)
                 .font(.subheadline)
                 .foregroundStyle(Color.mutedInk)
             Picker("여행 화면", selection: Binding { tab ?? firstTab } set: { tab = $0 }) {
@@ -76,6 +84,14 @@ struct TripView: View {
                             MomentCard(moment: moment, showsDate: section.id == .beforeTrip)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            if moment.location != nil {
+                                Button("지도에서 보기", systemImage: "map") {
+                                    mapSelection = .moment(moment.id)
+                                    tab = .map
+                                }
+                            }
+                        }
                     }
                 }
                 if moments.isEmpty {
@@ -100,6 +116,10 @@ struct TripView: View {
             switch tab ?? firstTab {
             case .plan: PlanView(trip: trip, blocks: blocks)
             case .log: log
+            case .map:
+                TripMap(
+                    trip: trip, route: TripRoute(moments: moments, blocks: blocks, period: trip.period),
+                    selection: $mapSelection)
             }
         }
         .background(Color.ivory)
@@ -188,48 +208,80 @@ private struct SectionHeading: View {
     }
 }
 
+/// 사진을 크게, 메모를 짧은 일기처럼 보여준다.
 private struct MomentCard: View {
     let moment: Moment
     let showsDate: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let first = moment.sortedMedia.first {
-                PreviewImage(fileName: first.previewFileName)
-                    .frame(height: 220)
-                    .overlay { if first.kind == .video { PlayBadge() } }
-                    .overlay(alignment: .bottomTrailing) {
-                        if moment.media.count > 1 {
-                            Text("\(moment.media.count)개")
-                                .font(.caption.bold())
+        let media = moment.sortedMedia
+        VStack(alignment: .leading, spacing: 10) {
+            if let first = media.first {
+                VStack(spacing: 6) {
+                    photo(first).frame(height: 220)
+                    if media.count > 1 { thumbnails(Array(media.dropFirst())) }
+                }
+                .accessibilityElement()
+                .accessibilityLabel("사진·영상 \(media.count)개")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if !moment.placeName.isEmpty {
+                        Text(moment.placeName).font(.headline)
+                    } else if let location = moment.location, !location.address.isEmpty {
+                        Label(location.address, systemImage: "mappin")
+                            .font(.footnote)
+                            .foregroundStyle(Color.mutedInk)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    Spacer(minLength: 0)
+                    Text((showsDate ? Format.day(moment.localDay) + " " : "")
+                         + Format.time(moment.capturedAt, in: moment.timeZone))
+                        .font(.footnote)
+                        .foregroundStyle(Color.mutedInk)
+                        .layoutPriority(1)
+                }
+                if !moment.note.isEmpty {
+                    Text(moment.note)
+                        .font(.system(.body, design: .serif))
+                        .lineSpacing(4)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, media.isEmpty ? 4 : 0)
+            .padding(.bottom, 4)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.paper, in: .rect(cornerRadius: 18))
+        .shadow(color: Color.ink.opacity(0.08), radius: 8, y: 3)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func photo(_ media: Media, maxPixel: Int = 1200) -> some View {
+        PreviewImage(fileName: media.previewFileName, maxPixel: maxPixel)
+            .overlay { if media.kind == .video { PlayBadge().scaleEffect(maxPixel < 1200 ? 0.6 : 1) } }
+            .clipShape(.rect(cornerRadius: 12))
+    }
+
+    /// 나머지 사진은 세 장까지 작게 놓고, 더 있으면 마지막 장에 남은 수를 적는다.
+    private func thumbnails(_ rest: [Media]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Array(rest.prefix(3).enumerated()), id: \.element.id) { index, item in
+                photo(item, maxPixel: 400)
+                    .frame(height: 76)
+                    .overlay {
+                        if index == 2, rest.count > 3 {
+                            Text("+\(rest.count - 3)")
+                                .font(.headline)
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(.black.opacity(0.55), in: .capsule)
-                                .padding(10)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(.black.opacity(0.5), in: .rect(cornerRadius: 12))
                         }
                     }
-                    .clipShape(.rect(cornerRadius: 12))
-                    .padding(.bottom, 6)
-                    .accessibilityElement()
-                    .accessibilityLabel("사진·영상 \(moment.media.count)개")
-            }
-            HStack(alignment: .firstTextBaseline) {
-                if !moment.placeName.isEmpty { Text(moment.placeName).font(.headline) }
-                Spacer(minLength: 0)
-                Text((showsDate ? Format.day(moment.localDay) + " " : "")
-                     + Format.time(moment.capturedAt, in: moment.timeZone))
-                    .font(.subheadline)
-                    .foregroundStyle(Color.mutedInk)
-            }
-            if !moment.note.isEmpty {
-                Text(moment.note)
-                    .font(.system(.body, design: .serif))
-                    .lineSpacing(4)
-                    .multilineTextAlignment(.leading)
             }
         }
-        .paperCard()
-        .accessibilityElement(children: .combine)
     }
 }

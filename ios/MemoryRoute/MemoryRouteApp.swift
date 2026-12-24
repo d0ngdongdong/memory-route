@@ -3,7 +3,11 @@ import SwiftUI
 
 @main
 struct MemoryRouteApp: App {
-    private let store = Result { try Store.open() }
+    private let store = Result {
+        let container = try Store.open()
+        container.mainContext.removeOrphanedPreviews()
+        return container
+    }
 
     var body: some Scene {
         WindowGroup {

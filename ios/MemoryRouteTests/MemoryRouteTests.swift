@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import Testing
+import UIKit
 @testable import MemoryRoute
 
 private let paris = TimeZone(identifier: "Europe/Paris")!
@@ -110,5 +111,105 @@ struct StoreTests {
         let container = try Store.open(at: url)
         #expect(try container.mainContext.fetch(FetchDescriptor<Trip>()).map(\.title) == ["오사카"])
         #expect(try container.mainContext.fetch(FetchDescriptor<Moment>()).map(\.note) == ["셋"])
+    }
+}
+
+@MainActor
+struct MediaTests {
+    private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    private var files: MediaFiles { MediaFiles(folder: folder.appending(path: "Previews")) }
+
+    private var fileCount: Int {
+        (try? FileManager.default.contentsOfDirectory(atPath: files.folder.path).count) ?? 0
+    }
+
+    private func open() throws -> ModelContainer {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return try Store.open(at: folder.appending(path: "test.store"))
+    }
+
+    private func photo(_ id: String) -> ImportedMedia {
+        ImportedMedia(kind: .photo, preview: Data(id.utf8), localAssetID: id)
+    }
+
+    @Test func savesReordersAndRemovesMedia() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            let container = try open()
+            let context = container.mainContext
+            let trip = Trip(title: "파리")
+            context.insert(trip)
+            try context.saveMoment(nil, in: trip, MomentInput(
+                note: "", placeName: "", media: [.new(photo("a")), .new(photo("b"))]), files: files)
+        }
+        let container = try open()
+        let context = container.mainContext
+        let trip = try #require(try context.fetch(FetchDescriptor<Trip>()).first)
+        let moment = try #require(trip.moments.first)
+        #expect(moment.sortedMedia.map(\.localAssetID) == ["a", "b"])
+        #expect(fileCount == 2)
+
+        let b = moment.sortedMedia[1]
+        try context.saveMoment(moment, in: trip, MomentInput(
+            note: "메모", placeName: "", media: [.new(photo("c")), .existing(b)]), files: files)
+        #expect(moment.sortedMedia.map(\.localAssetID) == ["c", "b"])
+        #expect(fileCount == 2)
+        #expect(try moment.sortedMedia.map { try Data(contentsOf: files.url($0.previewFileName)) } == [Data("c".utf8), Data("b".utf8)])
+
+        try context.relink(b, to: photo("b2"), files: files)
+        #expect(b.localAssetID == "b2")
+        #expect(fileCount == 2)
+
+        try context.deleteTrip(trip, files: files)
+        #expect(try context.fetch(FetchDescriptor<Media>()).isEmpty)
+        #expect(fileCount == 0)
+    }
+
+    @Test func failedSaveKeepsOldRecordAndCleansNewFiles() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try open()
+        let context = container.mainContext
+        let trip = Trip(title: "파리")
+        context.insert(trip)
+        try context.saveMoment(nil, in: trip, MomentInput(note: "원래", placeName: "", media: [.new(photo("a"))]), files: files)
+        let moment = try #require(trip.moments.first)
+
+        #expect(throws: CocoaError.self) {
+            try context.saveMoment(
+                moment, in: trip, MomentInput(note: "바뀜", placeName: "", media: [.new(photo("b"))]),
+                files: files, commit: { _ in throw CocoaError(.fileWriteOutOfSpace) })
+        }
+        #expect(moment.note == "원래")
+        #expect(try context.fetch(FetchDescriptor<Media>()).map(\.localAssetID) == ["a"])
+        #expect(fileCount == 1)
+    }
+
+    @Test func removesOnlyOrphanedPreviews() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try open()
+        let context = container.mainContext
+        let trip = Trip(title: "파리")
+        context.insert(trip)
+        try context.saveMoment(nil, in: trip, MomentInput(note: "", placeName: "", media: [.new(photo("a"))]), files: files)
+        _ = try files.write([Data("orphan".utf8)])
+        #expect(fileCount == 2)
+        context.removeOrphanedPreviews(files: files)
+        let kept = try #require(try context.fetch(FetchDescriptor<Media>()).first)
+        #expect(fileCount == 1)
+        #expect(FileManager.default.fileExists(atPath: files.url(kept.previewFileName).path))
+    }
+
+    @Test func previewIsAtMost2048Pixels() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let large = UIGraphicsImageRenderer(size: CGSize(width: 4000, height: 3000), format: format).image {
+            UIColor.brown.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        }
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Preview.jpeg(large).write(to: url)
+        let small = try #require(Preview.image(at: url, maxPixel: Preview.maxPixel))
+        #expect(small.size == CGSize(width: 2048, height: 1536))
     }
 }

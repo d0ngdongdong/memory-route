@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// 순간을 남기거나 고친다. 사진은 다음 단계에서 추가하므로 지금은 메모가 필수다.
+/// 순간을 남기거나 고친다. 메모, 사진, 영상 중 하나만 있으면 저장할 수 있다.
 struct MomentEditor: View {
     private struct Draft: Equatable {
         var note = ""
@@ -17,8 +17,9 @@ struct MomentEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Draft
     @State private var original: Draft
+    @State private var attachments: [Attachment]
+    private let originalAttachmentIDs: [UUID]
     @State private var isConfirmingDiscard = false
-    @State private var isConfirmingDelete = false
     @State private var failure: String?
     @FocusState private var isNoteFocused: Bool
 
@@ -34,6 +35,24 @@ struct MomentEditor: View {
         }
         _draft = State(initialValue: draft)
         _original = State(initialValue: draft)
+        let attachments = (moment?.sortedMedia ?? []).map { Attachment(id: $0.id, state: .existing($0)) }
+        _attachments = State(initialValue: attachments)
+        originalAttachmentIDs = attachments.map(\.id)
+    }
+
+    private var isChanged: Bool { draft != original || attachments.map(\.id) != originalAttachmentIDs }
+
+    private var canSave: Bool {
+        !attachments.contains(where: \.isLoading)
+            && (!note.isEmpty || attachments.contains { $0.input != nil })
+    }
+
+    /// 사진을 불러오는 중이거나 실패했을 때, 저장하면 어떻게 되는지 알려준다.
+    private var attachmentNotice: String? {
+        if attachments.contains(where: \.isLoading) { return "사진을 준비하고 있어요." }
+        let reasons = attachments.compactMap { if case .failed(let reason) = $0.state { reason } else { nil } }
+        guard let reason = reasons.first else { return nil }
+        return "\(reason) 불러오지 못한 \(reasons.count)개는 저장되지 않아요. 나중에 다시 추가할 수 있어요."
     }
 
     private var note: String { draft.note.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -56,6 +75,11 @@ struct MomentEditor: View {
         NavigationStack {
             Form {
                 Section {
+                    AttachmentStrip(attachments: $attachments)
+                } footer: {
+                    if let attachmentNotice { Text(attachmentNotice) }
+                }
+                Section {
                     TextField("이 순간을 적어 보세요", text: $draft.note, axis: .vertical)
                         .lineLimit(5...)
                         .focused($isNoteFocused)
@@ -76,11 +100,6 @@ struct MomentEditor: View {
                 } footer: {
                     if moment == nil && !isTimeEdited { Text("정하지 않으면 저장할 때의 시간으로 남겨요.") }
                 }
-                if moment != nil {
-                    Section {
-                        Button("순간 삭제", role: .destructive) { isConfirmingDelete = true }
-                    }
-                }
             }
             .scrollContentBackground(.hidden)
             .background(Color.ivory)
@@ -89,61 +108,29 @@ struct MomentEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("취소") {
-                        if draft == original { dismiss() } else { isConfirmingDiscard = true }
+                        if !isChanged { dismiss() } else { isConfirmingDiscard = true }
                     }
                     .confirmationDialog("입력한 내용을 버릴까요?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
                         Button("버리기", role: .destructive) { dismiss() }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("저장", action: save).disabled(note.isEmpty)
+                    Button("저장", action: save).disabled(!canSave)
                 }
             }
-            .alert("이 순간을 지울까요?", isPresented: $isConfirmingDelete) {
-                Button("삭제", role: .destructive, action: delete)
-                Button("취소", role: .cancel) {}
-            } message: {
-                Text("되돌릴 수 없어요.")
-            }
-            .onAppear { isNoteFocused = moment == nil && draft == original }
+            .onAppear { isNoteFocused = moment == nil && !isChanged }
         }
-        .interactiveDismissDisabled(draft != original)
+        .interactiveDismissDisabled(isChanged)
         .failureAlert($failure)
     }
 
     private func save() {
-        let placeName = draft.placeName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let moment {
-            moment.note = note
-            moment.placeName = placeName
-            if isTimeEdited {
-                moment.capturedAt = draft.capturedAt
-                moment.timeZoneID = draft.timeZone.identifier
-                moment.timeSource = .manual
-            }
-            moment.updatedAt = .now
-        } else {
-            let now = Date.now
-            let new = Moment(
-                capturedAt: isTimeEdited ? draft.capturedAt : now,
-                timeZone: draft.timeZone,
-                timeSource: isTimeEdited ? .manual : .current,
-                placeName: placeName, note: note, now: now)
-            context.insert(new)
-            new.trip = trip
-        }
-        saveAndClose()
-    }
-
-    private func delete() {
-        guard let moment else { return }
-        context.delete(moment)
-        saveAndClose()
-    }
-
-    private func saveAndClose() {
+        let input = MomentInput(
+            note: note, placeName: draft.placeName.trimmingCharacters(in: .whitespacesAndNewlines),
+            time: isTimeEdited ? (draft.capturedAt, draft.timeZone, .manual) : nil,
+            media: attachments.compactMap(\.input))
         do {
-            try context.saveOrRollback()
+            try context.saveMoment(moment, in: trip, input)
             dismiss()
         } catch {
             failure = error.localizedDescription

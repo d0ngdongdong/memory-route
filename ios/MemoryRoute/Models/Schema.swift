@@ -3,12 +3,13 @@ import SwiftData
 
 typealias Trip = SchemaV1.Trip
 typealias Moment = SchemaV1.Moment
+typealias Media = SchemaV1.Media
 
 /// 휴대폰에 저장되는 형식. 실제 기록이 들어간 뒤 필드를 바꿀 때는
 /// 이 버전을 고치지 말고 새 버전을 만들어 `MigrationPlan`에 추가한다.
 enum SchemaV1: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
-    static var models: [any PersistentModel.Type] { [Trip.self, Moment.self] }
+    static var models: [any PersistentModel.Type] { [Trip.self, Moment.self, Media.self] }
 
     @Model
     final class Trip {
@@ -58,6 +59,7 @@ enum SchemaV1: VersionedSchema {
         var note: String
         private(set) var createdAt: Date
         var updatedAt: Date
+        @Relationship(deleteRule: .cascade, inverse: \Media.moment) var media: [Media] = []
 
         init(capturedAt: Date, timeZone: TimeZone, timeSource: TimeSource,
              placeName: String = "", note: String, now: Date = .now) {
@@ -79,6 +81,45 @@ enum SchemaV1: VersionedSchema {
         }
 
         var localDay: LocalDay { LocalDay(capturedAt, in: timeZone) }
+
+        var sortedMedia: [Media] { media.sorted { $0.sortOrder < $1.sortOrder } }
+    }
+
+    /// 사진 앱에 있는 원본의 연결 정보와 앱에 저장한 미리보기. 원본은 복사하지 않는다.
+    @Model
+    final class Media {
+        @Attribute(.unique) private(set) var id: UUID
+        var moment: Moment?
+        private(set) var kindValue: String
+        /// 이 iPhone의 사진 앱에서 원본을 찾는 값.
+        private(set) var localAssetID: String?
+        /// 다른 iPhone에서 iCloud 사진으로 원본을 찾는 값.
+        private(set) var cloudAssetID: String?
+        private(set) var previewFileName: String
+        private(set) var takenAt: Date?
+        private(set) var durationSeconds: Double?
+        var sortOrder: Int
+
+        init(_ imported: ImportedMedia, previewFileName: String, sortOrder: Int) {
+            id = UUID()
+            kindValue = imported.kind.rawValue
+            localAssetID = imported.localAssetID
+            cloudAssetID = imported.cloudAssetID
+            takenAt = imported.takenAt
+            durationSeconds = imported.durationSeconds
+            self.previewFileName = previewFileName
+            self.sortOrder = sortOrder
+        }
+
+        var kind: MediaKind { MediaKind(rawValue: kindValue) ?? .photo }
+
+        func relink(to imported: ImportedMedia, previewFileName: String) {
+            localAssetID = imported.localAssetID
+            cloudAssetID = imported.cloudAssetID
+            takenAt = imported.takenAt
+            durationSeconds = imported.durationSeconds
+            self.previewFileName = previewFileName
+        }
     }
 }
 
@@ -92,6 +133,20 @@ struct TripPeriod: Hashable, Sendable {
     }
 
     var nights: Int { end.days(since: start) }
+}
+
+enum MediaKind: String, Sendable {
+    case photo, video
+}
+
+/// 사진 앱에서 고른 항목을 저장하기 직전의 값.
+struct ImportedMedia: Sendable {
+    var kind: MediaKind
+    var preview: Data
+    var localAssetID: String?
+    var cloudAssetID: String?
+    var takenAt: Date?
+    var durationSeconds: Double?
 }
 
 enum TimeSource: String, Sendable {

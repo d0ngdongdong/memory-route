@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Query(sort: \Trip.createdAt, order: .reverse) private var trips: [Trip]
-    @State private var path: [Trip] = []
+    @State private var path = NavigationPath()
     @State private var isCreating = false
 
     /// 날짜를 정하지 않은 여행을 먼저, 나머지는 시작일이 늦은 순서로 놓는다.
@@ -39,8 +39,9 @@ struct HomeView: View {
             .background(Color.ivory)
             .navigationTitle("내 여행")
             .navigationDestination(for: Trip.self) { TripView(trip: $0) }
+            .navigationDestination(for: Moment.self) { MomentView(moment: $0) }
             .sheet(isPresented: $isCreating) {
-                TripEditor(trip: nil) { path = [$0] }
+                TripEditor(trip: nil) { path = NavigationPath([$0]) }
             }
         }
     }
@@ -49,8 +50,21 @@ struct HomeView: View {
 private struct TripCard: View {
     let trip: Trip
 
+    /// 가장 먼저 일어난 순간의 첫 사진.
+    private var cover: Media? {
+        trip.moments.filter { !$0.media.isEmpty }
+            .min { $0.capturedAt < $1.capturedAt }?.sortedMedia.first
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let cover {
+                PreviewImage(fileName: cover.previewFileName)
+                    .frame(height: 170)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .padding(.bottom, 6)
+                    .accessibilityHidden(true)
+            }
             Text(trip.title).font(.system(.title2, design: .serif, weight: .bold))
             if !trip.subtitle.isEmpty { Text(trip.subtitle).font(.subheadline) }
             HStack {

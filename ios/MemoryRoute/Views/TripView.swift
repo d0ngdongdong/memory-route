@@ -4,15 +4,8 @@ import SwiftUI
 /// 여행 하나의 기록 화면. 계획과 지도 탭은 이후 단계에서 추가한다.
 struct TripView: View {
     private enum Sheet: Identifiable {
-        case editTrip, newMoment, editMoment(Moment)
-
-        var id: String {
-            switch self {
-            case .editTrip: "trip"
-            case .newMoment: "new"
-            case .editMoment(let moment): moment.id.uuidString
-            }
-        }
+        case editTrip, newMoment
+        var id: Self { self }
     }
 
     let trip: Trip
@@ -53,11 +46,10 @@ struct TripView: View {
                 ForEach(Timeline.sections(moments, period: trip.period)) { section in
                     SectionHeading(heading: section.id).padding(.top, 14)
                     ForEach(section.moments) { moment in
-                        Button { sheet = .editMoment(moment) } label: {
+                        NavigationLink(value: moment) {
                             MomentCard(moment: moment, showsDate: section.id == .beforeTrip)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint("눌러서 고치기")
                     }
                 }
                 if moments.isEmpty {
@@ -86,22 +78,20 @@ struct TripView: View {
             switch sheet {
             case .editTrip: TripEditor(trip: trip)
             case .newMoment: MomentEditor(trip: trip, moment: nil)
-            case .editMoment(let moment): MomentEditor(trip: trip, moment: moment)
             }
         }
         .alert("‘\(trip.title)’ 여행을 지울까요?", isPresented: $isConfirmingDelete) {
             Button("삭제", role: .destructive, action: deleteTrip)
             Button("취소", role: .cancel) {}
         } message: {
-            Text("순간 \(moments.count)개도 함께 지워지고 되돌릴 수 없어요.")
+            Text("순간 \(moments.count)개와 사진·영상 \(moments.reduce(0) { $0 + $1.media.count })개의 기록도 함께 지워지고 되돌릴 수 없어요. 사진 앱의 원본은 지우지 않아요.")
         }
         .failureAlert($failure)
     }
 
     private func deleteTrip() {
-        context.delete(trip)
         do {
-            try context.saveOrRollback()
+            try context.deleteTrip(trip)
             dismiss()
         } catch {
             failure = error.localizedDescription
@@ -139,6 +129,26 @@ private struct MomentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let first = moment.sortedMedia.first {
+                PreviewImage(fileName: first.previewFileName)
+                    .frame(height: 220)
+                    .overlay { if first.kind == .video { PlayBadge() } }
+                    .overlay(alignment: .bottomTrailing) {
+                        if moment.media.count > 1 {
+                            Text("\(moment.media.count)개")
+                                .font(.caption.bold())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(.black.opacity(0.55), in: .capsule)
+                                .padding(10)
+                        }
+                    }
+                    .clipShape(.rect(cornerRadius: 12))
+                    .padding(.bottom, 6)
+                    .accessibilityElement()
+                    .accessibilityLabel("사진·영상 \(moment.media.count)개")
+            }
             HStack(alignment: .firstTextBaseline) {
                 if !moment.placeName.isEmpty { Text(moment.placeName).font(.headline) }
                 Spacer(minLength: 0)
@@ -147,10 +157,12 @@ private struct MomentCard: View {
                     .font(.subheadline)
                     .foregroundStyle(Color.mutedInk)
             }
-            Text(moment.note)
-                .font(.system(.body, design: .serif))
-                .lineSpacing(4)
-                .multilineTextAlignment(.leading)
+            if !moment.note.isEmpty {
+                Text(moment.note)
+                    .font(.system(.body, design: .serif))
+                    .lineSpacing(4)
+                    .multilineTextAlignment(.leading)
+            }
         }
         .paperCard()
         .accessibilityElement(children: .combine)

@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// 백업 파일을 만들어 저장하고, 백업 파일에서 복원한다.
+/// 백업 파일을 만들어 저장하고, 백업 파일에서 복원한다. 설치 만료일도 보여준다.
 struct BackupView: View {
     private struct Restore {
         let contents: BackupFile.Contents
@@ -45,6 +45,7 @@ struct BackupView: View {
                 } footer: {
                     Text("없는 기록은 추가하고, 같은 기록은 더 최근에 고친 쪽을 남겨요. 지금 있는 기록은 지우지 않아요.")
                 }
+                InstallSection(expiry: .current)
                 Section("알아 두세요") {
                     Label("원본 사진과 영상은 들어가지 않아요. iCloud 사진이나 맥북에 따로 백업해 주세요.", systemImage: "photo")
                     Label("백업 파일은 암호로 잠기지 않아요. 위치, 사진, 예약 번호가 들어 있으니 공유 폴더에 두지 마세요.", systemImage: "lock.open")
@@ -62,7 +63,7 @@ struct BackupView: View {
                         .shadow(color: Color.ink.opacity(0.15), radius: 12, y: 4)
                 }
             }
-            .navigationTitle("백업")
+            .navigationTitle("설정과 백업")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -91,7 +92,7 @@ struct BackupView: View {
     }
 
     private var lastBackupText: String {
-        lastBackup.map { Self.text(Date(timeIntervalSinceReferenceDate: $0)) } ?? "아직 없어요"
+        lastBackup.map { Format.dateTime(Date(timeIntervalSinceReferenceDate: $0)) } ?? "아직 없어요"
     }
 
     // MARK: 백업
@@ -219,16 +220,12 @@ struct BackupView: View {
         try? FileManager.default.removeItem(at: Self.workFolder)
     }
 
-    private static func text(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(locale: Format.locale).year().month(.wide).day().hour().minute())
-    }
-
     private static func describe(_ counts: BackupCounts) -> String {
         "여행 \(counts.trips)개, 계획 \(counts.blocks)개, 순간 \(counts.moments)개, 사진·영상 \(counts.media)개"
     }
 
     private static func describe(_ restore: Restore) -> String {
-        "\(text(restore.contents.manifest.createdAt))에 만든 백업이에요.\n\n\(describe(restore.summary))"
+        "\(Format.dateTime(restore.contents.manifest.createdAt))에 만든 백업이에요.\n\n\(describe(restore.summary))"
     }
 
     private static func describe(_ summary: RestoreSummary) -> String {

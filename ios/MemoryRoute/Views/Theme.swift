@@ -76,6 +76,11 @@ enum Format {
         return String(format: "%02d:%02d", parts.hour!, parts.minute!)
     }
 
+    /// 휴대폰 시간대의 날짜와 시각. 예: 2026년 12월 25일 오후 3:10
+    static func dateTime(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: locale).year().month(.wide).day().hour().minute())
+    }
+
     /// 예: Day 2 09:42, 기간이 없으면 4월 13일 09:42
     static func moment(_ moment: Moment, period: TripPeriod?) -> String {
         let time = time(moment.capturedAt, in: moment.timeZone)
